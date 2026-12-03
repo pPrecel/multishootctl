@@ -60,7 +60,7 @@ func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, sele
 	}
 
 	if len(shoots) == 0 && (selector != "" || fieldSelector != "") {
-		fmt.Fprintln(stderr, "no shoots matched the selector")
+		fmt.Fprintln(stderr, "no shoots matched the given selector")
 		return nil
 	}
 
