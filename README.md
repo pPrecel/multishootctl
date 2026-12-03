@@ -59,6 +59,41 @@ msctl --field-selector metadata.name=dev-tower get nodes
 
 When a selector matches no Shoots, `msctl` prints a note and exits without running `kubectl`.
 
+## Configuration
+
+`msctl` optionally reads a configuration file from `$HOME/.msctl/config.yaml`. The file is not required. Without it, `msctl` behaves exactly as described above and takes all its settings from flags and the environment.
+
+The file defines named profiles. Each profile bundles a garden kubeconfig and the Shoot selectors to apply, so you can switch between gardens or Shoot sets without retyping flags. The file has two top-level fields:
+
+- `defaultProfile`: the name of the profile to use when you do not pass `--profile`. It is optional, and if set, it must name a profile in the list.
+- `profiles`: the list of profiles. Each profile has a `name`, a `gardenKubeconfig` path, a `labelSelectors` list, and a `fieldSelectors` list.
+
+The following example defines two profiles and makes `dev` the default:
+
+```yaml
+defaultProfile: dev
+profiles:
+  - name: dev
+    gardenKubeconfig: /path/to/dev-garden.kubeconfig
+    labelSelectors:
+      - env=dev
+      - region in (eu,us)
+    fieldSelectors:
+      - metadata.name!=broken-shoot
+  - name: prod
+    gardenKubeconfig: /path/to/prod-garden.kubeconfig
+    labelSelectors:
+      - env=prod
+```
+
+Select a profile by name with `--profile`/`-p`. Without the flag, `msctl` uses `defaultProfile`. With neither set, `msctl` applies no profile:
+
+```bash
+msctl -p prod get pods -A
+```
+
+Flags and the environment take precedence over a profile for the garden kubeconfig: `--kubeconfig` and `MSCTL_GARDEN_KUBECONFIG` override the profile's `gardenKubeconfig`. Selectors are different: the `--selector`/`-l` and `--field-selector` flags are combined with the profile's `labelSelectors` and `fieldSelectors`, and every requirement must match. Multiple entries in `labelSelectors` or `fieldSelectors` are joined with commas, which the Gardener API server combines with a logical AND.
+
 ## How it works
 
 1. `msctl` reads the garden project kubeconfig and lists the Shoots in the kubeconfig current context namespace, filtered by `--selector` and `--field-selector` when set.
