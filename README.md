@@ -50,9 +50,18 @@ msctl --raw get pods -o json | jq .
 
 With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. Standard error and the end-of-run summary are not affected.
 
+Filter which Shoots the command runs against with `--selector`/`-l` (label query) or `--field-selector` (field query). These flags work like the `kubectl` flags of the same name, but they select Shoots in the project rather than resources in the clusters:
+
+```bash
+msctl -l env=prod get pods -A
+msctl --field-selector metadata.name=dev-tower get nodes
+```
+
+When a selector matches no Shoots, `msctl` prints a note and exits without running `kubectl`.
+
 ## How it works
 
-1. `msctl` reads the garden project kubeconfig and lists all Shoots in the kubeconfig current context namespace.
+1. `msctl` reads the garden project kubeconfig and lists the Shoots in the kubeconfig current context namespace, filtered by `--selector` and `--field-selector` when set.
 2. For each Shoot, `msctl` reads the cluster CA certificate and assembles a kubeconfig with a gardenlogin exec credential. The kubeconfig uses the Shoot external API server address.
 3. `msctl` writes each kubeconfig to `$HOME/.msctl/<project>/<shoot>.kubeconfig` and regenerates it on every run.
 4. `msctl` runs `kubectl` against every Shoot in parallel and prefixes each output line with the Shoot name.
