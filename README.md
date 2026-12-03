@@ -48,7 +48,7 @@ Disable the per-line Shoot prefix with `--raw` to stream `kubectl` output verbat
 msctl --raw get pods -o json | jq .
 ```
 
-With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. Standard error is not affected.
+With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. `--raw` drops the prefix from both standard output and standard error; use `--no-err` to suppress standard error instead.
 
 Suppress every Shoot's `kubectl` standard error with `--no-err`. Only standard output streams, and `msctl` exits with `0` even when some Shoots' `kubectl` exits non-zero or some Shoots are skipped:
 
