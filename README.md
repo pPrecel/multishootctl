@@ -1,5 +1,7 @@
 # multishootctl
 
+[![CI](https://github.com/pPrecel/multishootctl/actions/workflows/ci.yaml/badge.svg)](https://github.com/pPrecel/multishootctl/actions/workflows/ci.yaml)
+
 `multishootctl` (binary `msctl`) runs a `kubectl` command against every Gardener Shoot in a project at once. Given one garden project kubeconfig, it discovers all Shoots in the project, assembles a per-shoot kubeconfig, and runs the command against each Shoot in parallel. Every output line is prefixed with the Shoot name, so you can tell the clusters apart.
 
 The tool suits a hub-and-spoke topology where many clusters live in a single Gardener project and you want one answer across all of them, for example "list all Pods in every cluster".
