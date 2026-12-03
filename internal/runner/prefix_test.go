@@ -9,15 +9,15 @@ import (
 	"testing"
 )
 
-func TestShootPrefix_RaggedMarkerAlignedContent(t *testing.T) {
-	// width is the longest shoot name; the marker ">" sits right after each
-	// name, and the content column aligns across names.
+func TestShootPrefix_AlignedMarkerBeforeContent(t *testing.T) {
+	// width is the longest shoot name; the name is padded so the ">" marker
+	// aligns in a column and sits one space before the content.
 	const width = 12 // len("dcp9-bwk1-eu")
 
 	short := shootPrefix("dev-tower", width) // 9 chars
 	long := shootPrefix("dcp9-bwk1-eu", width)
 
-	if got, want := string(short), "dev-tower>    "; got != want {
+	if got, want := string(short), "dev-tower   > "; got != want {
 		t.Fatalf("short prefix = %q, want %q", got, want)
 	}
 	if got, want := string(long), "dcp9-bwk1-eu> "; got != want {
@@ -78,13 +78,14 @@ func TestPrefixWriter_FlushEmitsTrailingPartialLine(t *testing.T) {
 
 func TestPrefixWriter_PadsToWidthForAlignment(t *testing.T) {
 	var buf bytes.Buffer
-	// A name shorter than width is padded so content aligns at width + len("> ").
+	// A name shorter than width is padded so the ">" marker aligns at the width
+	// column, one space before the content.
 	w := NewPrefixWriter(&buf, "s1", 12, nil)
 
 	if _, err := w.Write([]byte("x\n")); err != nil {
 		t.Fatalf("Write returned error: %v", err)
 	}
-	if got, want := buf.String(), "s1>           x\n"; got != want {
+	if got, want := buf.String(), "s1          > x\n"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
