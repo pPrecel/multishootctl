@@ -83,9 +83,22 @@ func run(ctx context.Context, kubeconfig string, parallelism int, args []string,
 		Parallelism: parallelism,
 		Exec:        runner.DefaultExec,
 		Out:         stdout,
-		Err:         stderr,
 	}
 	summary := r.Run(ctx, targets, args)
+
+	// Replay the stderr of every failed shoot together at the end, so failures
+	// are not interleaved with the successful output above.
+	if n := len(summary.Failures); n > 0 {
+		noun := "shoots"
+		if n == 1 {
+			noun = "shoot"
+		}
+		fmt.Fprintf(stderr, "\n=== errors from %d failed %s ===\n", n, noun)
+		for _, f := range summary.Failures {
+			fmt.Fprintf(stderr, "\n--- %s ---\n", f.Shoot)
+			stderr.Write(f.Stderr)
+		}
+	}
 
 	fmt.Fprintf(stderr, "\nshoots: %d succeeded, %d failed, %d skipped\n",
 		summary.Succeeded, summary.Failed, skipped)

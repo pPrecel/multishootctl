@@ -1,11 +1,13 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os/exec"
+	"sort"
 	"sync"
 )
 
@@ -15,32 +17,44 @@ type Target struct {
 	Kubeconfig string
 }
 
+// Failure is a shoot whose kubectl invocation exited non-zero, together with
+// the stderr it produced. The stderr is captured rather than streamed live so
+// it can be replayed at the end of the run, away from successful output.
+type Failure struct {
+	Shoot  string
+	Stderr []byte
+}
+
 // Summary aggregates the outcome of a fan-out run.
 type Summary struct {
 	Succeeded int
 	Failed    int
+	Failures  []Failure
 }
 
-// ExecFunc runs one kubectl invocation. It is a field so tests can stub it.
-type ExecFunc func(ctx context.Context, kubeconfig string, args []string, stdout, stderr *PrefixWriter) error
+// ExecFunc runs one kubectl invocation. stdout is a live, prefixed writer;
+// stderr is a per-shoot buffer whose contents are only shown if the shoot
+// fails. It is a field so tests can stub it.
+type ExecFunc func(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error
 
 // Runner fans a kubectl command out across targets in bounded goroutines.
+// Successful stdout streams live through Out; each shoot's stderr is captured
+// and returned in the Summary so failures can be reported together at the end.
 type Runner struct {
 	Parallelism int
 	Exec        ExecFunc
 	Out         io.Writer
-	Err         io.Writer
 }
 
 type exitError struct{ code int }
 
 func (e *exitError) Error() string { return fmt.Sprintf("kubectl exited with code %d", e.code) }
 
-// DefaultExec runs the real kubectl binary. If kubectl cannot be started at all
-// (for example it is not on PATH), the start error is written to the prefixed
-// stderr so the user sees a per-shoot reason rather than only a bare failure
-// count.
-func DefaultExec(ctx context.Context, kubeconfig string, args []string, stdout, stderr *PrefixWriter) error {
+// DefaultExec runs the real kubectl binary. stdout streams live; stderr is
+// captured into the provided writer. If kubectl cannot be started at all (for
+// example it is not on PATH), the start error is written to stderr so it is
+// surfaced in the end-of-run failure report.
+func DefaultExec(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error {
 	full := append([]string{"--kubeconfig", kubeconfig}, args...)
 	cmd := exec.CommandContext(ctx, "kubectl", full...)
 	cmd.Stdout = stdout
@@ -89,15 +103,20 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 			defer func() { <-sem }()
 
 			stdout := NewPrefixWriter(r.Out, t.Shoot, nameWidth, &outMu)
-			stderr := NewPrefixWriter(r.Err, t.Shoot, nameWidth, &outMu)
+			// stderr is captured per shoot and only replayed if the shoot fails,
+			// so errors never interleave with successful stdout.
+			var stderr bytes.Buffer
 
-			err := r.Exec(ctx, t.Kubeconfig, args, stdout, stderr)
+			err := r.Exec(ctx, t.Kubeconfig, args, stdout, &stderr)
 			_ = stdout.Flush()
-			_ = stderr.Flush()
 
 			mu.Lock()
 			if err != nil {
 				summary.Failed++
+				summary.Failures = append(summary.Failures, Failure{
+					Shoot:  t.Shoot,
+					Stderr: stderr.Bytes(),
+				})
 			} else {
 				summary.Succeeded++
 			}
@@ -106,5 +125,10 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 	}
 
 	wg.Wait()
+
+	// Stable order for the end-of-run report, independent of goroutine finish order.
+	sort.Slice(summary.Failures, func(i, j int) bool {
+		return summary.Failures[i].Shoot < summary.Failures[j].Shoot
+	})
 	return summary
 }

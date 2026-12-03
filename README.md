@@ -51,6 +51,8 @@ msctl --parallelism 4 get nodes
 
 A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. The run ends with a summary line that reports how many Shoots succeeded, failed, or were skipped. `msctl` exits with a non-zero status if any Shoot failed or was skipped.
 
+The standard output of successful Shoots streams live. The standard error of a Shoot whose `kubectl` command exits non-zero is captured and replayed together at the end of the run, under an errors section grouped per Shoot, so failures never interleave with successful output.
+
 ## Output
 
 Each line is prefixed with the originating Shoot name followed by a `>` marker. The name is padded to the longest Shoot name, so the `>` markers align in a column directly before the output:
@@ -58,4 +60,15 @@ Each line is prefixed with the originating Shoot name followed by a `>` marker. 
 ```text
 dev-tower> pod-abc    1/1   Running   0   3d
 dev-cp-1 > pod-xyz    1/1   Running   0   1d
+```
+
+Failures are collected and printed after the successful output:
+
+```text
+=== errors from 1 failed shoot ===
+
+--- dev-cp-2 ---
+error: the server doesn't have a resource type "nosuchresource"
+
+shoots: 1 succeeded, 1 failed, 0 skipped
 ```
