@@ -3,14 +3,11 @@ package runner
 import (
 	"bytes"
 	"io"
-	"strings"
 	"sync"
 )
 
-// PrefixWriter prepends "name> " to each complete line written through it and
-// emits each line to the underlying writer in a single Write call. The shoot
-// name is right-padded to a common width so the ">" marker aligns in a column
-// and sits directly before the content.
+// PrefixWriter prepends "[name] " to each complete line written through it and
+// emits each line to the underlying writer in a single Write call.
 //
 // All PrefixWriters that share one underlying writer (for example several
 // shoots writing to os.Stdout) must be constructed with the same *sync.Mutex,
@@ -23,28 +20,19 @@ type PrefixWriter struct {
 	buf    bytes.Buffer // accumulates a partial (not yet newline-terminated) line
 }
 
-// shootPrefix builds the per-line prefix for a shoot: the name right-padded to
-// width, then "> ". width is the longest shoot name in the run, so the ">"
-// marker aligns in a column across shoots and sits one space before the content.
-func shootPrefix(name string, width int) []byte {
-	return []byte(name + strings.Repeat(" ", width-len(name)) + "> ")
-}
-
 // NewPrefixWriter returns a PrefixWriter that writes to out, prefixing each line
-// with the shoot name padded to width, then "> " (so the ">" marker aligns in a
-// column and sits one space before the content). width is the longest shoot
-// name across the run (pass len(name) when there is only one). If mu is nil, the
-// writer gets its own mutex; pass a shared mu to serialize output across writers
-// that target the same underlying writer. When raw is true, no prefix is added
-// and lines pass through verbatim (name and width are ignored); the mutex still
-// serializes whole lines so concurrent writers never interleave mid-line.
-func NewPrefixWriter(out io.Writer, name string, width int, mu *sync.Mutex, raw bool) *PrefixWriter {
+// with "[name] ". If mu is nil, the writer gets its own mutex; pass a shared mu
+// to serialize output across writers that target the same underlying writer.
+// When raw is true, no prefix is added and lines pass through verbatim (name is
+// ignored); the mutex still serializes whole lines so concurrent writers never
+// interleave mid-line.
+func NewPrefixWriter(out io.Writer, name string, mu *sync.Mutex, raw bool) *PrefixWriter {
 	if mu == nil {
 		mu = &sync.Mutex{}
 	}
 	var prefix []byte
 	if !raw {
-		prefix = shootPrefix(name, width)
+		prefix = []byte("[" + name + "] ")
 	}
 	return &PrefixWriter{
 		mu:     mu,

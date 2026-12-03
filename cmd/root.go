@@ -36,7 +36,7 @@ func NewRootCommand() *cobra.Command {
 
 	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "path to the garden project kubeconfig (or set MSCTL_GARDEN_KUBECONFIG)")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
-	cmd.Flags().BoolVar(&raw, "raw", false, "disable the 'shoot> ' line prefix; stream kubectl output verbatim")
+	cmd.Flags().BoolVar(&raw, "raw", false, "disable the '[shoot] ' line prefix; stream kubectl output verbatim")
 	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
 	cmd.Flags().StringVar(&fieldSelector, "field-selector", "", "selector (field query) to filter shoots on, supports '=' and '!=' (e.g. --field-selector key1=value1,key2=value2)")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
@@ -98,20 +98,6 @@ func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, sele
 		Raw:         raw,
 	}
 	summary := r.Run(ctx, targets, args)
-
-	// Replay the stderr of every failed shoot together at the end, so failures
-	// are not interleaved with the successful output above.
-	if n := len(summary.Failures); n > 0 {
-		noun := "shoots"
-		if n == 1 {
-			noun = "shoot"
-		}
-		fmt.Fprintf(stderr, "\n=== errors from %d failed %s ===\n", n, noun)
-		for _, f := range summary.Failures {
-			fmt.Fprintf(stderr, "\n--- %s ---\n", f.Shoot)
-			stderr.Write(f.Stderr)
-		}
-	}
 
 	fmt.Fprintf(stderr, "\nshoots: %d succeeded, %d failed, %d skipped\n",
 		summary.Succeeded, summary.Failed, skipped)
