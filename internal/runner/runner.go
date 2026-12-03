@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"sync"
@@ -32,29 +34,43 @@ type Runner struct {
 
 type exitError struct{ code int }
 
-func (e *exitError) Error() string { return "kubectl exited non-zero" }
+func (e *exitError) Error() string { return fmt.Sprintf("kubectl exited with code %d", e.code) }
 
-// DefaultExec runs the real kubectl binary.
+// DefaultExec runs the real kubectl binary. If kubectl cannot be started at all
+// (for example it is not on PATH), the start error is written to the prefixed
+// stderr so the user sees a per-shoot reason rather than only a bare failure
+// count.
 func DefaultExec(ctx context.Context, kubeconfig string, args []string, stdout, stderr *PrefixWriter) error {
 	full := append([]string{"--kubeconfig", kubeconfig}, args...)
 	cmd := exec.CommandContext(ctx, "kubectl", full...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	return cmd.Run()
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		// The process never ran (or could not be reaped); kubectl wrote nothing.
+		fmt.Fprintf(stderr, "%v\n", err)
+	}
+	return err
 }
 
 // Run executes args against every target and returns a summary. Each target's
 // stdout and stderr are prefixed with its shoot name. One target's failure
 // does not stop the others.
 func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summary {
-	if r.Parallelism < 1 {
-		r.Parallelism = 1
+	parallelism := r.Parallelism
+	if parallelism < 1 {
+		parallelism = 1
 	}
 
-	sem := make(chan struct{}, r.Parallelism)
+	sem := make(chan struct{}, parallelism)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var summary Summary
+
+	// One mutex shared by every target's writers serializes line emission so
+	// concurrent shoots never interleave output mid-line on a shared stream.
+	var outMu sync.Mutex
 
 	for _, t := range targets {
 		wg.Add(1)
@@ -63,8 +79,8 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			stdout := NewPrefixWriter(r.Out, t.Shoot)
-			stderr := NewPrefixWriter(r.Err, t.Shoot)
+			stdout := NewPrefixWriter(r.Out, t.Shoot, &outMu)
+			stderr := NewPrefixWriter(r.Err, t.Shoot, &outMu)
 
 			err := r.Exec(ctx, t.Kubeconfig, args, stdout, stderr)
 			_ = stdout.Flush()

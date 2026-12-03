@@ -101,6 +101,8 @@ func (c *Client) ClusterIdentity(ctx context.Context) (string, error) {
 	}
 	return id, nil
 }
+
+// namespaceFromKubeconfig returns the namespace of the kubeconfig's current context.
 func namespaceFromKubeconfig(raw []byte) (string, error) {
 	cfg, err := clientcmd.Load(raw)
 	if err != nil {

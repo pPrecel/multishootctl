@@ -6,18 +6,29 @@ import (
 	"sync"
 )
 
-// PrefixWriter prepends "[name] " to each complete line written through it.
-// It is safe for concurrent use so stdout and stderr can share one underlying
-// writer without interleaving mid-line.
+// PrefixWriter prepends "[name] " to each complete line written through it and
+// emits each line to the underlying writer in a single Write call.
+//
+// All PrefixWriters that share one underlying writer (for example several
+// shoots writing to os.Stdout) must be constructed with the same *sync.Mutex,
+// so their line emissions are serialized and never interleave mid-line. Pass a
+// nil mutex for a standalone writer; a private one is created automatically.
 type PrefixWriter struct {
-	mu     sync.Mutex
+	mu     *sync.Mutex // guards out across all writers that share it
 	out    io.Writer
 	prefix []byte
-	buf    bytes.Buffer
+	buf    bytes.Buffer // accumulates a partial (not yet newline-terminated) line
 }
 
-func NewPrefixWriter(out io.Writer, name string) *PrefixWriter {
+// NewPrefixWriter returns a PrefixWriter that writes to out, prefixing each line
+// with "[name] ". If mu is nil, the writer gets its own mutex; pass a shared mu
+// to serialize output across writers that target the same underlying writer.
+func NewPrefixWriter(out io.Writer, name string, mu *sync.Mutex) *PrefixWriter {
+	if mu == nil {
+		mu = &sync.Mutex{}
+	}
 	return &PrefixWriter{
+		mu:     mu,
 		out:    out,
 		prefix: []byte("[" + name + "] "),
 	}
@@ -38,10 +49,7 @@ func (w *PrefixWriter) Write(p []byte) (int, error) {
 			w.buf.Write(line)
 			break
 		}
-		if _, err := w.out.Write(w.prefix); err != nil {
-			return n, err
-		}
-		if _, err := w.out.Write(line); err != nil {
+		if err := w.emit(line); err != nil {
 			return n, err
 		}
 	}
@@ -56,13 +64,18 @@ func (w *PrefixWriter) Flush() error {
 	if w.buf.Len() == 0 {
 		return nil
 	}
-	if _, err := w.out.Write(w.prefix); err != nil {
-		return err
-	}
-	if _, err := w.out.Write(w.buf.Bytes()); err != nil {
-		return err
-	}
+	line := append(w.buf.Bytes(), '\n')
 	w.buf.Reset()
-	_, err := w.out.Write([]byte("\n"))
+	return w.emit(line)
+}
+
+// emit writes one prefixed line to out in a single Write call so that writers
+// sharing the mutex never splice their prefixes into each other's lines. The
+// caller must hold w.mu.
+func (w *PrefixWriter) emit(line []byte) error {
+	out := make([]byte, 0, len(w.prefix)+len(line))
+	out = append(out, w.prefix...)
+	out = append(out, line...)
+	_, err := w.out.Write(out)
 	return err
 }
