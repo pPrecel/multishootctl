@@ -36,6 +36,9 @@ func NewRootCommand() *cobra.Command {
 
 			kc := resolveKubeconfig(kubeconfig, os.Getenv("MSCTL_GARDEN_KUBECONFIG"), activeProfile)
 			if kc == "" {
+				if activeProfile != nil {
+					return fmt.Errorf("no garden kubeconfig: profile %q sets no gardenKubeconfig, and neither --kubeconfig nor MSCTL_GARDEN_KUBECONFIG is set", activeProfile.Name)
+				}
 				return fmt.Errorf("no garden kubeconfig: set --kubeconfig, MSCTL_GARDEN_KUBECONFIG, or a profile with gardenKubeconfig")
 			}
 
