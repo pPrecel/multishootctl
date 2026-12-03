@@ -48,7 +48,19 @@ Disable the per-line Shoot prefix with `--raw` to stream `kubectl` output verbat
 msctl --raw get pods -o json | jq .
 ```
 
-With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. Standard error and the end-of-run summary are not affected.
+With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. Standard error is not affected.
+
+Suppress every Shoot's `kubectl` standard error with `--no-err`. Only standard output streams, and `msctl` exits with `0` even when some Shoots' `kubectl` exits non-zero or some Shoots are skipped:
+
+```bash
+msctl --no-err get pods -A
+```
+
+`--no-err` silences the Shoots' `kubectl` standard error, not `msctl` itself. The tool's own diagnostics, such as `skipping <shoot>` or the no-match note, still go to standard error, and an internal `msctl` error, such as a bad garden kubeconfig or a failed Shoot listing, still exits with a non-zero status. Combine `--no-err` with `--raw` to pipe only the successful output into another tool:
+
+```bash
+msctl --no-err --raw get pods -o json | jq .
+```
 
 Filter which Shoots the command runs against with `--selector`/`-l` (label query) or `--field-selector` (field query). These flags work like the `kubectl` flags of the same name, but they select Shoots in the project rather than resources in the clusters:
 
@@ -101,7 +113,7 @@ Flags and the environment take precedence over a profile for the garden kubeconf
 3. `msctl` writes each kubeconfig to `$HOME/.msctl/<project>/<shoot>.kubeconfig` and regenerates it on every run.
 4. `msctl` runs `kubectl` against every Shoot in parallel and prefixes each output line with the Shoot name.
 
-A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. The run ends with a summary line that reports how many Shoots succeeded, failed, or were skipped. `msctl` exits with a non-zero status if any Shoot failed or was skipped.
+A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. By default, `msctl` exits with a non-zero status if any Shoot failed or was skipped. With `--no-err`, those cases are tolerated and `msctl` exits with `0`; only an internal `msctl` error exits with a non-zero status.
 
 The standard output and standard error of every Shoot stream live as the Shoot produces them, whether the `kubectl` command succeeds or fails. The standard error carries legitimate messages even on success, such as `No resources found`, and errors from a failed Shoot appear inline next to the Shoot that produced them.
 
@@ -116,10 +128,10 @@ Each line is prefixed with the originating Shoot name in brackets, so you can te
 
 To drop the prefix and stream `kubectl` output verbatim, use `--raw`.
 
-The run ends with a summary line:
+A failed Shoot's error appears inline, next to the Shoot that produced it:
 
 ```text
 [dev-cp-2] error: the server doesn't have a resource type "nosuchresource"
-
-shoots: 1 succeeded, 1 failed, 0 skipped
 ```
+
+To hide these errors and keep only the successful standard output, use `--no-err`.
