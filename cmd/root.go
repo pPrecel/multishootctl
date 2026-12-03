@@ -17,20 +17,37 @@ func NewRootCommand() *cobra.Command {
 	var parallelism int
 	var raw bool
 	var selector string
-	var fieldSelector string
+	var fieldSelectorFlag string
+	var profile string
 
 	cmd := &cobra.Command{
 		Use:   "msctl [flags] -- <kubectl args...>",
 		Short: "Run a kubectl command across every Gardener shoot in a project",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if kubeconfig == "" {
-				kubeconfig = os.Getenv("MSCTL_GARDEN_KUBECONFIG")
+			cfg, err := config.Load()
+			if err != nil {
+				return err
 			}
-			if kubeconfig == "" {
-				return fmt.Errorf("no garden kubeconfig: set --kubeconfig or MSCTL_GARDEN_KUBECONFIG")
+			activeProfile, err := cfg.Resolve(profile)
+			if err != nil {
+				return err
 			}
-			return run(cmd.Context(), kubeconfig, parallelism, raw, selector, fieldSelector, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+
+			kc := resolveKubeconfig(kubeconfig, os.Getenv("MSCTL_GARDEN_KUBECONFIG"), activeProfile)
+			if kc == "" {
+				return fmt.Errorf("no garden kubeconfig: set --kubeconfig, MSCTL_GARDEN_KUBECONFIG, or a profile with gardenKubeconfig")
+			}
+
+			var profileLabels, profileFields []string
+			if activeProfile != nil {
+				profileLabels = activeProfile.LabelSelectors
+				profileFields = activeProfile.FieldSelectors
+			}
+			labelSelector := mergeSelectors(profileLabels, selector)
+			fieldSelector := mergeSelectors(profileFields, fieldSelectorFlag)
+
+			return run(cmd.Context(), kc, parallelism, raw, labelSelector, fieldSelector, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 
@@ -38,7 +55,8 @@ func NewRootCommand() *cobra.Command {
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
 	cmd.Flags().BoolVar(&raw, "raw", false, "disable the '[shoot] ' line prefix; stream kubectl output verbatim")
 	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
-	cmd.Flags().StringVar(&fieldSelector, "field-selector", "", "selector (field query) to filter shoots on, supports '=' and '!=' (e.g. --field-selector key1=value1,key2=value2)")
+	cmd.Flags().StringVar(&fieldSelectorFlag, "field-selector", "", "selector (field query) to filter shoots on, supports '=' and '!=' (e.g. --field-selector key1=value1,key2=value2)")
+	cmd.Flags().StringVarP(&profile, "profile", "p", "", "name of the profile in $HOME/.msctl/config.yaml to use (defaults to the config's defaultProfile)")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
 	return cmd
 }
