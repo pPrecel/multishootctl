@@ -42,6 +42,14 @@ Limit how many Shoots are queried at the same time with `--parallelism` (the def
 msctl --parallelism 4 get nodes
 ```
 
+Disable the per-line Shoot prefix with `--raw` to stream `kubectl` output verbatim. Use it when the output must be machine-readable, for example to pipe JSON into another tool:
+
+```bash
+msctl --raw get pods -o json | jq .
+```
+
+With `--raw`, lines from different Shoots are still emitted whole, so they never interleave mid-line, but they carry no Shoot name. Standard error and the end-of-run summary are not affected.
+
 ## How it works
 
 1. `msctl` reads the garden project kubeconfig and lists all Shoots in the kubeconfig current context namespace.
@@ -61,6 +69,8 @@ Each line is prefixed with the originating Shoot name followed by a `>` marker. 
 dev-tower> pod-abc    1/1   Running   0   3d
 dev-cp-1 > pod-xyz    1/1   Running   0   1d
 ```
+
+To drop the prefix and stream `kubectl` output verbatim, use `--raw`.
 
 Failures are collected and printed after the successful output:
 
