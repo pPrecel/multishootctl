@@ -1,0 +1,59 @@
+# multishootctl
+
+`multishootctl` (binary `msctl`) runs a `kubectl` command against every Gardener Shoot in a project at once. Given one garden project kubeconfig, it discovers all Shoots in the project, assembles a per-shoot kubeconfig, and runs the command against each Shoot in parallel. Every output line is prefixed with the Shoot name, so you can tell the clusters apart.
+
+The tool suits a hub-and-spoke topology where many clusters live in a single Gardener project and you want one answer across all of them, for example "list all Pods in every cluster".
+
+## Prerequisites
+
+- `kubectl` on your `PATH`.
+- `kubectl-gardenlogin` on your `PATH`. The generated per-shoot kubeconfigs use a gardenlogin exec credential, so `kubectl` calls `kubectl-gardenlogin` to mint a short-lived client certificate. For installation, see the [gardenlogin repository](https://github.com/gardener/gardenlogin).
+- A garden project kubeconfig, for example the file downloaded from the Gardener dashboard.
+
+## Installation
+
+Install the binary with Go:
+
+```bash
+go install github.com/pPrecel/multishootctl@latest
+```
+
+## Usage
+
+Pass the `kubectl` command after the tool's own flags. `msctl` forwards it to every Shoot:
+
+```bash
+msctl --kubeconfig <garden-project-kubeconfig> get pods -A
+```
+
+To avoid repeating the flag, export the kubeconfig path:
+
+```bash
+export MSCTL_GARDEN_KUBECONFIG=<garden-project-kubeconfig>
+msctl get pods -A
+msctl get sourceoperationrequests -A -o wide
+```
+
+Limit how many Shoots are queried at the same time with `--parallelism` (the default is 10):
+
+```bash
+msctl --parallelism 4 get nodes
+```
+
+## How it works
+
+1. `msctl` reads the garden project kubeconfig and lists all Shoots in the kubeconfig current context namespace.
+2. For each Shoot, `msctl` reads the cluster CA certificate and assembles a kubeconfig with a gardenlogin exec credential. The kubeconfig uses the Shoot external API server address.
+3. `msctl` writes each kubeconfig to `$HOME/.msctl/<project>/<shoot>.kubeconfig` and regenerates it on every run.
+4. `msctl` runs `kubectl` against every Shoot in parallel and prefixes each output line with the Shoot name.
+
+A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. The run ends with a summary line that reports how many Shoots succeeded, failed, or were skipped. `msctl` exits with a non-zero status if any Shoot failed or was skipped.
+
+## Output
+
+Each line carries the originating Shoot name:
+
+```text
+[dev-tower] pod-abc    1/1   Running   0   3d
+[dev-cp-1]  pod-xyz    1/1   Running   0   1d
+```
