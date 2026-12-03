@@ -19,6 +19,7 @@ func NewRootCommand() *cobra.Command {
 	var selector string
 	var fieldSelectorFlag string
 	var profile string
+	var noErr bool
 
 	cmd := &cobra.Command{
 		Use:   "msctl [flags] -- <kubectl args...>",
@@ -50,7 +51,7 @@ func NewRootCommand() *cobra.Command {
 			labelSelector := mergeSelectors(profileLabels, selector)
 			fieldSelector := mergeSelectors(profileFields, fieldSelectorFlag)
 
-			return run(cmd.Context(), kc, parallelism, raw, labelSelector, fieldSelector, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return run(cmd.Context(), kc, parallelism, raw, labelSelector, fieldSelector, args, noErr, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 
@@ -60,11 +61,12 @@ func NewRootCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
 	cmd.Flags().StringVar(&fieldSelectorFlag, "field-selector", "", "selector (field query) to filter shoots on, supports '=' and '!=' (e.g. --field-selector key1=value1,key2=value2)")
 	cmd.Flags().StringVarP(&profile, "profile", "p", "", "name of the profile in $HOME/.msctl/config.yaml to use (defaults to the config's defaultProfile)")
+	cmd.Flags().BoolVar(&noErr, "no-err", false, "suppress shoots' stderr and exit 0 on kubectl failures; internal msctl errors still fail")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
 	return cmd
 }
 
-func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, selector, fieldSelector string, args []string, stdout, stderr io.Writer) error {
+func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, selector, fieldSelector string, args []string, noErr bool, stdout, stderr io.Writer) error {
 	client, err := garden.Load(kubeconfig)
 	if err != nil {
 		return err
@@ -115,15 +117,12 @@ func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, sele
 		Parallelism: parallelism,
 		Exec:        runner.DefaultExec,
 		Out:         stdout,
-		Err:         stderr,
+		Err:         shootErrWriter(stderr, noErr),
 		Raw:         raw,
 	}
 	summary := r.Run(ctx, targets, args)
 
-	fmt.Fprintf(stderr, "\nshoots: %d succeeded, %d failed, %d skipped\n",
-		summary.Succeeded, summary.Failed, skipped)
-
-	if summary.Failed > 0 || skipped > 0 {
+	if runFailed(noErr, summary.Failed, skipped) {
 		return fmt.Errorf("%d shoots failed, %d skipped", summary.Failed, skipped)
 	}
 	return nil
