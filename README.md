@@ -53,9 +53,9 @@ A Shoot that cannot be resolved, because its CA Secret is missing or it advertis
 
 ## Output
 
-Each line carries the originating Shoot name:
+Each line is prefixed with the originating Shoot name followed by a `>` marker. The prefix is padded to the longest Shoot name, so output aligns in a column across clusters:
 
 ```text
-[dev-tower] pod-abc    1/1   Running   0   3d
-[dev-cp-1]  pod-xyz    1/1   Running   0   1d
+dev-tower> pod-abc    1/1   Running   0   3d
+dev-cp-1>  pod-xyz    1/1   Running   0   1d
 ```

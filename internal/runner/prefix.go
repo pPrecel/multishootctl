@@ -3,11 +3,15 @@ package runner
 import (
 	"bytes"
 	"io"
+	"strings"
 	"sync"
 )
 
-// PrefixWriter prepends "[name] " to each complete line written through it and
-// emits each line to the underlying writer in a single Write call.
+// PrefixWriter prepends "name> " to each complete line written through it and
+// emits each line to the underlying writer in a single Write call. The marker
+// ">" sits directly after the shoot name; the prefix is right-padded to a
+// common width so that content aligns across shoots with names of different
+// lengths.
 //
 // All PrefixWriters that share one underlying writer (for example several
 // shoots writing to os.Stdout) must be constructed with the same *sync.Mutex,
@@ -20,17 +24,27 @@ type PrefixWriter struct {
 	buf    bytes.Buffer // accumulates a partial (not yet newline-terminated) line
 }
 
+// shootPrefix builds the per-line prefix for a shoot: the name, the marker ">",
+// then padding so every prefix reaches the same width. width is the longest
+// shoot name in the run; the content column therefore starts at width+len("> ").
+func shootPrefix(name string, width int) []byte {
+	marker := name + ">"
+	return []byte(marker + strings.Repeat(" ", width+2-len(marker)))
+}
+
 // NewPrefixWriter returns a PrefixWriter that writes to out, prefixing each line
-// with "[name] ". If mu is nil, the writer gets its own mutex; pass a shared mu
-// to serialize output across writers that target the same underlying writer.
-func NewPrefixWriter(out io.Writer, name string, mu *sync.Mutex) *PrefixWriter {
+// with "name> " padded so content aligns at column width+len("> "). width is the
+// longest shoot name across the run (pass len(name) when there is only one). If
+// mu is nil, the writer gets its own mutex; pass a shared mu to serialize output
+// across writers that target the same underlying writer.
+func NewPrefixWriter(out io.Writer, name string, width int, mu *sync.Mutex) *PrefixWriter {
 	if mu == nil {
 		mu = &sync.Mutex{}
 	}
 	return &PrefixWriter{
 		mu:     mu,
 		out:    out,
-		prefix: []byte("[" + name + "] "),
+		prefix: shootPrefix(name, width),
 	}
 }
 

@@ -35,10 +35,10 @@ func TestRun_PrefixesOutputPerTargetAndCountsFailures(t *testing.T) {
 		t.Fatalf("summary = %+v, want 1 succeeded / 1 failed", summary)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "[s1] ok") {
+	if !strings.Contains(out, "s1> ok") {
 		t.Fatalf("missing s1 output in %q", out)
 	}
-	if !strings.Contains(out, "[s2] boom") {
+	if !strings.Contains(out, "s2> boom") {
 		t.Fatalf("missing s2 error in %q", out)
 	}
 }

@@ -72,6 +72,15 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 	// concurrent shoots never interleave output mid-line on a shared stream.
 	var outMu sync.Mutex
 
+	// Width of the longest shoot name, so every prefix pads to the same column
+	// and output aligns across shoots.
+	nameWidth := 0
+	for _, t := range targets {
+		if len(t.Shoot) > nameWidth {
+			nameWidth = len(t.Shoot)
+		}
+	}
+
 	for _, t := range targets {
 		wg.Add(1)
 		sem <- struct{}{}
@@ -79,8 +88,8 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			stdout := NewPrefixWriter(r.Out, t.Shoot, &outMu)
-			stderr := NewPrefixWriter(r.Err, t.Shoot, &outMu)
+			stdout := NewPrefixWriter(r.Out, t.Shoot, nameWidth, &outMu)
+			stderr := NewPrefixWriter(r.Err, t.Shoot, nameWidth, &outMu)
 
 			err := r.Exec(ctx, t.Kubeconfig, args, stdout, stderr)
 			_ = stdout.Flush()
