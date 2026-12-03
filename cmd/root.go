@@ -38,7 +38,7 @@ func NewRootCommand() *cobra.Command {
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
 	cmd.Flags().BoolVar(&raw, "raw", false, "disable the 'shoot> ' line prefix; stream kubectl output verbatim")
 	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
-	cmd.Flags().StringVar(&fieldSelector, "field-selector", "", "selector (field query) to filter shoots on, supports '=', '==', and '!=' (e.g. --field-selector key1=value1,key2=value2)")
+	cmd.Flags().StringVar(&fieldSelector, "field-selector", "", "selector (field query) to filter shoots on, supports '=' and '!=' (e.g. --field-selector key1=value1,key2=value2)")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
 	return cmd
 }
