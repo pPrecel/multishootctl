@@ -1,0 +1,97 @@
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/pPrecel/multishootctl/internal/config"
+	"github.com/pPrecel/multishootctl/internal/garden"
+	"github.com/pPrecel/multishootctl/internal/runner"
+	"github.com/spf13/cobra"
+)
+
+func NewRootCommand() *cobra.Command {
+	var kubeconfig string
+	var parallelism int
+
+	cmd := &cobra.Command{
+		Use:   "msctl [flags] -- <kubectl args...>",
+		Short: "Run a kubectl command across every Gardener shoot in a project",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if kubeconfig == "" {
+				kubeconfig = os.Getenv("MSCTL_GARDEN_KUBECONFIG")
+			}
+			if kubeconfig == "" {
+				return fmt.Errorf("no garden kubeconfig: set --kubeconfig or MSCTL_GARDEN_KUBECONFIG")
+			}
+			return run(cmd.Context(), kubeconfig, parallelism, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		},
+	}
+
+	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "path to the garden project kubeconfig (or set MSCTL_GARDEN_KUBECONFIG)")
+	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
+	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
+	return cmd
+}
+
+func run(ctx context.Context, kubeconfig string, parallelism int, args []string, stdout, stderr io.Writer) error {
+	client, err := garden.Load(kubeconfig)
+	if err != nil {
+		return err
+	}
+
+	project := config.ProjectNameFromNamespace(client.Namespace)
+	if _, err := config.EnsureProjectDir(project); err != nil {
+		return err
+	}
+
+	shoots, err := client.ListShoots(ctx)
+	if err != nil {
+		return err
+	}
+
+	var targets []runner.Target
+	var skipped int
+	for i := range shoots {
+		shoot := &shoots[i]
+		ca, err := client.ClusterCA(ctx, shoot.Name)
+		if err != nil {
+			fmt.Fprintf(stderr, "skipping %s: %v\n", shoot.Name, err)
+			skipped++
+			continue
+		}
+		raw, err := garden.BuildKubeconfig(shoot, ca, client.GardenClusterIdentity)
+		if err != nil {
+			fmt.Fprintf(stderr, "skipping %s: %v\n", shoot.Name, err)
+			skipped++
+			continue
+		}
+		path, err := config.ShootKubeconfigPath(project, shoot.Name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			return err
+		}
+		targets = append(targets, runner.Target{Shoot: shoot.Name, Kubeconfig: path})
+	}
+
+	r := &runner.Runner{
+		Parallelism: parallelism,
+		Exec:        runner.DefaultExec,
+		Out:         stdout,
+		Err:         stderr,
+	}
+	summary := r.Run(ctx, targets, args)
+
+	fmt.Fprintf(stderr, "\nshoots: %d succeeded, %d failed, %d skipped\n",
+		summary.Succeeded, summary.Failed, skipped)
+
+	if summary.Failed > 0 || skipped > 0 {
+		return fmt.Errorf("%d shoots failed, %d skipped", summary.Failed, skipped)
+	}
+	return nil
+}
