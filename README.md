@@ -68,26 +68,23 @@ When a selector matches no Shoots, `msctl` prints a note and exits without runni
 
 A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. The run ends with a summary line that reports how many Shoots succeeded, failed, or were skipped. `msctl` exits with a non-zero status if any Shoot failed or was skipped.
 
-The standard output of a Shoot streams live. The standard error of a Shoot whose `kubectl` command exits zero also streams live, because `kubectl` writes legitimate messages there even on success, such as `No resources found`. The standard error of a Shoot whose command exits non-zero is captured and replayed together at the end of the run, under an errors section grouped per Shoot, so failures never interleave with successful output.
+The standard output and standard error of every Shoot stream live as the Shoot produces them, whether the `kubectl` command succeeds or fails. The standard error carries legitimate messages even on success, such as `No resources found`, and errors from a failed Shoot appear inline next to the Shoot that produced them.
 
 ## Output
 
-Each line is prefixed with the originating Shoot name followed by a `>` marker. The name is padded to the longest Shoot name, so the `>` markers align in a column directly before the output:
+Each line is prefixed with the originating Shoot name in brackets, so you can tell the clusters apart as output interleaves:
 
 ```text
-dev-tower> pod-abc    1/1   Running   0   3d
-dev-cp-1 > pod-xyz    1/1   Running   0   1d
+[dev-tower] pod-abc    1/1   Running   0   3d
+[dev-cp-1] pod-xyz    1/1   Running   0   1d
 ```
 
 To drop the prefix and stream `kubectl` output verbatim, use `--raw`.
 
-Failures are collected and printed after the successful output:
+The run ends with a summary line:
 
 ```text
-=== errors from 1 failed shoot ===
-
---- dev-cp-2 ---
-error: the server doesn't have a resource type "nosuchresource"
+[dev-cp-2] error: the server doesn't have a resource type "nosuchresource"
 
 shoots: 1 succeeded, 1 failed, 0 skipped
 ```
