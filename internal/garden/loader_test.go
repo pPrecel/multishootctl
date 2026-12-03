@@ -80,3 +80,65 @@ users:
 		t.Fatalf("identity = %q, want empty", id)
 	}
 }
+
+// Real gardenlogin kubeconfigs set the current context namespace to "default"
+// and carry the project namespace in the exec extension's shootRef.namespace.
+func TestProjectNamespaceFromKubeconfig_PrefersShootRefNamespace(t *testing.T) {
+	raw := []byte(`
+apiVersion: v1
+kind: Config
+current-context: ctx
+contexts:
+  - name: ctx
+    context: {cluster: c, user: u, namespace: default}
+clusters:
+  - name: c
+    cluster:
+      server: https://garden.example.com
+      extensions:
+        - name: client.authentication.k8s.io/exec
+          extension:
+            shootRef:
+              namespace: garden-ch-dev
+              name: dev-tower
+            gardenClusterIdentity: sap-landscape-live
+users:
+  - name: u
+    user: {}
+`)
+
+	ns, err := projectNamespaceFromKubeconfig(raw)
+	if err != nil {
+		t.Fatalf("projectNamespaceFromKubeconfig returned error: %v", err)
+	}
+	if ns != "garden-ch-dev" {
+		t.Fatalf("ns = %q, want garden-ch-dev (from shootRef.namespace, not context namespace)", ns)
+	}
+}
+
+// With no exec extension, fall back to the current context namespace.
+func TestProjectNamespaceFromKubeconfig_FallsBackToContextNamespace(t *testing.T) {
+	raw := []byte(`
+apiVersion: v1
+kind: Config
+current-context: ctx
+contexts:
+  - name: ctx
+    context: {cluster: c, user: u, namespace: garden-ch-dev}
+clusters:
+  - name: c
+    cluster:
+      server: https://garden.example.com
+users:
+  - name: u
+    user: {}
+`)
+
+	ns, err := projectNamespaceFromKubeconfig(raw)
+	if err != nil {
+		t.Fatalf("projectNamespaceFromKubeconfig returned error: %v", err)
+	}
+	if ns != "garden-ch-dev" {
+		t.Fatalf("ns = %q, want garden-ch-dev (context-namespace fallback)", ns)
+	}
+}

@@ -46,7 +46,61 @@ func (c *Client) ClusterCA(ctx context.Context, shoot string) ([]byte, error) {
 	return ca, nil
 }
 
-// namespaceFromKubeconfig returns the namespace of the kubeconfig's current context.
+// execExtension is the parsed gardenlogin exec extension attached to the
+// current context cluster in a garden kubeconfig.
+type execExtension struct {
+	ShootRef struct {
+		Namespace string `json:"namespace"`
+		Name      string `json:"name"`
+	} `json:"shootRef"`
+	GardenClusterIdentity string `json:"gardenClusterIdentity"`
+}
+
+// currentClusterExecExtension parses the gardenlogin exec extension from the
+// current context cluster. It returns (nil, false) if the kubeconfig has no
+// such extension or it cannot be parsed.
+func currentClusterExecExtension(raw []byte) (*execExtension, bool) {
+	cfg, err := clientcmd.Load(raw)
+	if err != nil {
+		return nil, false
+	}
+	ctx := cfg.Contexts[cfg.CurrentContext]
+	if ctx == nil {
+		return nil, false
+	}
+	cluster := cfg.Clusters[ctx.Cluster]
+	if cluster == nil {
+		return nil, false
+	}
+	ext, ok := cluster.Extensions[execExtensionName]
+	if !ok {
+		return nil, false
+	}
+	unknown, ok := ext.(*runtime.Unknown)
+	if !ok {
+		return nil, false
+	}
+	var parsed execExtension
+	if err := json.Unmarshal(unknown.Raw, &parsed); err != nil {
+		return nil, false
+	}
+	return &parsed, true
+}
+
+// ClusterIdentity returns the garden cluster identity, read from the
+// "cluster-identity" ConfigMap in the kube-system namespace. gardenlogin needs
+// this value to mint a client certificate for a shoot.
+func (c *Client) ClusterIdentity(ctx context.Context) (string, error) {
+	cm, err := c.Kube.CoreV1().ConfigMaps("kube-system").Get(ctx, "cluster-identity", metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("getting cluster-identity ConfigMap: %w", err)
+	}
+	id, ok := cm.Data["cluster-identity"]
+	if !ok || id == "" {
+		return "", fmt.Errorf("cluster-identity ConfigMap has no cluster-identity key")
+	}
+	return id, nil
+}
 func namespaceFromKubeconfig(raw []byte) (string, error) {
 	cfg, err := clientcmd.Load(raw)
 	if err != nil {
@@ -62,36 +116,25 @@ func namespaceFromKubeconfig(raw []byte) (string, error) {
 	return ctx.Namespace, nil
 }
 
+// projectNamespaceFromKubeconfig returns the Gardener project namespace to list
+// shoots in. A gardenlogin kubeconfig sets the current context namespace to
+// "default", so the authoritative source is the exec extension's
+// shootRef.namespace. When that is absent, it falls back to the current context
+// namespace.
+func projectNamespaceFromKubeconfig(raw []byte) (string, error) {
+	if ext, ok := currentClusterExecExtension(raw); ok && ext.ShootRef.Namespace != "" {
+		return ext.ShootRef.Namespace, nil
+	}
+	return namespaceFromKubeconfig(raw)
+}
+
 // gardenClusterIdentityFromKubeconfig extracts the gardenClusterIdentity from
 // the current context cluster's exec extension, or "" if absent.
 func gardenClusterIdentityFromKubeconfig(raw []byte) string {
-	cfg, err := clientcmd.Load(raw)
-	if err != nil {
-		return ""
+	if ext, ok := currentClusterExecExtension(raw); ok {
+		return ext.GardenClusterIdentity
 	}
-	ctx := cfg.Contexts[cfg.CurrentContext]
-	if ctx == nil {
-		return ""
-	}
-	cluster := cfg.Clusters[ctx.Cluster]
-	if cluster == nil {
-		return ""
-	}
-	ext, ok := cluster.Extensions[execExtensionName]
-	if !ok {
-		return ""
-	}
-	unknown, ok := ext.(*runtime.Unknown)
-	if !ok {
-		return ""
-	}
-	var parsed struct {
-		GardenClusterIdentity string `json:"gardenClusterIdentity"`
-	}
-	if err := json.Unmarshal(unknown.Raw, &parsed); err != nil {
-		return ""
-	}
-	return parsed.GardenClusterIdentity
+	return ""
 }
 
 // Load builds a garden Client from a kubeconfig file path. It honors exec
@@ -101,7 +144,7 @@ func Load(kubeconfigPath string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading kubeconfig %q: %w", kubeconfigPath, err)
 	}
-	ns, err := namespaceFromKubeconfig(raw)
+	ns, err := projectNamespaceFromKubeconfig(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -120,10 +163,20 @@ func Load(kubeconfigPath string) (*Client, error) {
 		return nil, fmt.Errorf("building kube client: %w", err)
 	}
 
-	return &Client{
-		Garden:                gardenClient,
-		Kube:                  kubeClient,
-		Namespace:             ns,
-		GardenClusterIdentity: gardenClusterIdentityFromKubeconfig(raw),
-	}, nil
+	c := &Client{
+		Garden:    gardenClient,
+		Kube:      kubeClient,
+		Namespace: ns,
+	}
+
+	// The garden cluster identity is authoritatively the cluster-identity
+	// ConfigMap. Fall back to the kubeconfig exec extension value if the
+	// ConfigMap cannot be read (e.g. restricted RBAC).
+	if id, err := c.ClusterIdentity(context.Background()); err == nil {
+		c.GardenClusterIdentity = id
+	} else {
+		c.GardenClusterIdentity = gardenClusterIdentityFromKubeconfig(raw)
+	}
+
+	return c, nil
 }

@@ -51,3 +51,28 @@ func TestClusterCA_ErrorsWhenSecretMissing(t *testing.T) {
 		t.Fatalf("expected error when CA secret is missing")
 	}
 }
+
+func TestClusterIdentity_ReadsKubeSystemConfigMap(t *testing.T) {
+	kc := k8sfake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "cluster-identity", Namespace: "kube-system"},
+		Data:       map[string]string{"cluster-identity": "sap-landscape-live"},
+	})
+	c := &Client{Kube: kc, Namespace: "garden-ch-dev"}
+
+	id, err := c.ClusterIdentity(context.Background())
+	if err != nil {
+		t.Fatalf("ClusterIdentity returned error: %v", err)
+	}
+	if id != "sap-landscape-live" {
+		t.Fatalf("identity = %q, want sap-landscape-live", id)
+	}
+}
+
+func TestClusterIdentity_ErrorsWhenConfigMapMissing(t *testing.T) {
+	kc := k8sfake.NewSimpleClientset()
+	c := &Client{Kube: kc, Namespace: "garden-ch-dev"}
+
+	if _, err := c.ClusterIdentity(context.Background()); err == nil {
+		t.Fatalf("expected error when cluster-identity ConfigMap is missing")
+	}
+}
