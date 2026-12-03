@@ -16,6 +16,8 @@ func NewRootCommand() *cobra.Command {
 	var kubeconfig string
 	var parallelism int
 	var raw bool
+	var selector string
+	var fieldSelector string
 
 	cmd := &cobra.Command{
 		Use:   "msctl [flags] -- <kubectl args...>",
@@ -28,18 +30,20 @@ func NewRootCommand() *cobra.Command {
 			if kubeconfig == "" {
 				return fmt.Errorf("no garden kubeconfig: set --kubeconfig or MSCTL_GARDEN_KUBECONFIG")
 			}
-			return run(cmd.Context(), kubeconfig, parallelism, raw, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return run(cmd.Context(), kubeconfig, parallelism, raw, selector, fieldSelector, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 
 	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "path to the garden project kubeconfig (or set MSCTL_GARDEN_KUBECONFIG)")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
 	cmd.Flags().BoolVar(&raw, "raw", false, "disable the 'shoot> ' line prefix; stream kubectl output verbatim")
+	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
+	cmd.Flags().StringVar(&fieldSelector, "field-selector", "", "selector (field query) to filter shoots on, supports '=', '==', and '!=' (e.g. --field-selector key1=value1,key2=value2)")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
 	return cmd
 }
 
-func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, args []string, stdout, stderr io.Writer) error {
+func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, selector, fieldSelector string, args []string, stdout, stderr io.Writer) error {
 	client, err := garden.Load(kubeconfig)
 	if err != nil {
 		return err
@@ -50,9 +54,14 @@ func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, args
 		return err
 	}
 
-	shoots, err := client.ListShoots(ctx)
+	shoots, err := client.ListShoots(ctx, selector, fieldSelector)
 	if err != nil {
 		return err
+	}
+
+	if len(shoots) == 0 && (selector != "" || fieldSelector != "") {
+		fmt.Fprintln(stderr, "no shoots matched the selector")
+		return nil
 	}
 
 	var targets []runner.Target
