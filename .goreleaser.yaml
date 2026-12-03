@@ -1,0 +1,48 @@
+version: 2
+
+env:
+  - GO111MODULE=on
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    binary: msctl
+    main: ./main.go
+    ldflags:
+      - -s
+      - -w
+      - -X github.com/pPrecel/multishootctl/cmd.Version=v{{.Version}}
+      - -X github.com/pPrecel/multishootctl/cmd.Commit={{.Commit}}
+      - -X github.com/pPrecel/multishootctl/cmd.Date={{.CommitDate}}
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - files:
+      - README.md
+      - LICENSE
+
+homebrew_casks:
+  - name: msctl
+    homepage: "https://github.com/pPrecel/multishootctl"
+    description: "Run a kubectl command across every Gardener Shoot in a project."
+    repository:
+      owner: pPrecel
+      name: homebrew-tap
+    directory: Casks
+    license: "Apache-2.0"
+
+checksum:
+  name_template: 'checksums.txt'
+snapshot:
+  version_template: "{{ incpatch .Version }}"
+changelog:
+  sort: asc
