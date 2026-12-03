@@ -94,3 +94,33 @@ func TestLoad_MalformedYAMLErrors(t *testing.T) {
 		t.Fatal("expected error for malformed YAML, got nil")
 	}
 }
+
+func TestLoad_DuplicateProfileNamesError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeConfig(t, home, `
+profiles:
+  - name: dev
+  - name: dev
+`)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for duplicate profile names, got nil")
+	}
+}
+
+func TestLoad_DefaultProfileMustExist(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeConfig(t, home, `
+defaultProfile: nope
+profiles:
+  - name: dev
+`)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for unknown defaultProfile, got nil")
+	}
+}

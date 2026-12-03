@@ -49,5 +49,22 @@ func Load() (*Config, error) {
 	if err := yaml.Unmarshal(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing config %q: %w", path, err)
 	}
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("invalid config %q: %w", path, err)
+	}
 	return &cfg, nil
+}
+
+func (c *Config) validate() error {
+	seen := make(map[string]bool, len(c.Profiles))
+	for _, p := range c.Profiles {
+		if seen[p.Name] {
+			return fmt.Errorf("duplicate profile name %q", p.Name)
+		}
+		seen[p.Name] = true
+	}
+	if c.DefaultProfile != "" && !seen[c.DefaultProfile] {
+		return fmt.Errorf("defaultProfile %q names no profile", c.DefaultProfile)
+	}
+	return nil
 }
