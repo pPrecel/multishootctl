@@ -68,7 +68,7 @@ When a selector matches no Shoots, `msctl` prints a note and exits without runni
 
 A Shoot that cannot be resolved, because its CA Secret is missing or it advertises no external address, is skipped with a warning. The run ends with a summary line that reports how many Shoots succeeded, failed, or were skipped. `msctl` exits with a non-zero status if any Shoot failed or was skipped.
 
-The standard output of successful Shoots streams live. The standard error of a Shoot whose `kubectl` command exits non-zero is captured and replayed together at the end of the run, under an errors section grouped per Shoot, so failures never interleave with successful output.
+The standard output of a Shoot streams live. The standard error of a Shoot whose `kubectl` command exits zero also streams live, because `kubectl` writes legitimate messages there even on success, such as `No resources found`. The standard error of a Shoot whose command exits non-zero is captured and replayed together at the end of the run, under an errors section grouped per Shoot, so failures never interleave with successful output.
 
 ## Output
 

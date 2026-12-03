@@ -38,13 +38,16 @@ type Summary struct {
 type ExecFunc func(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error
 
 // Runner fans a kubectl command out across targets in bounded goroutines.
-// Successful stdout streams live through Out; each shoot's stderr is captured
-// and returned in the Summary so failures can be reported together at the end.
-// When Raw is true, stdout lines stream verbatim with no "shoot> " prefix.
+// A successful shoot's stdout and stderr stream live through Out and Err. A
+// failed shoot's stderr is captured and returned in the Summary instead, so
+// failures can be reported together at the end without interleaving with
+// successful output. When Raw is true, stdout lines stream verbatim with no
+// "shoot> " prefix.
 type Runner struct {
 	Parallelism int
 	Exec        ExecFunc
 	Out         io.Writer
+	Err         io.Writer
 	Raw         bool
 }
 
@@ -105,24 +108,37 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 			defer func() { <-sem }()
 
 			stdout := NewPrefixWriter(r.Out, t.Shoot, nameWidth, &outMu, r.Raw)
-			// stderr is captured per shoot and only replayed if the shoot fails,
-			// so errors never interleave with successful stdout.
+			// Capture stderr per shoot. kubectl writes legitimate output here
+			// even on success (for example "No resources found"), so on success
+			// the capture is streamed live; on failure it is deferred to the
+			// end-of-run report instead of interleaving with successful output.
 			var stderr bytes.Buffer
 
 			err := r.Exec(ctx, t.Kubeconfig, args, stdout, &stderr)
 			_ = stdout.Flush()
 
-			mu.Lock()
 			if err != nil {
+				mu.Lock()
 				summary.Failed++
 				summary.Failures = append(summary.Failures, Failure{
 					Shoot:  t.Shoot,
 					Stderr: stderr.Bytes(),
 				})
+				mu.Unlock()
 			} else {
+				mu.Lock()
 				summary.Succeeded++
+				mu.Unlock()
+				// Replay the successful shoot's stderr live, prefixed (or raw)
+				// and serialized through the shared mutex like its stdout. Done
+				// outside the summary lock; the PrefixWriter's own mutex orders
+				// the stream writes.
+				if stderr.Len() > 0 {
+					ew := NewPrefixWriter(r.Err, t.Shoot, nameWidth, &outMu, r.Raw)
+					_, _ = ew.Write(stderr.Bytes())
+					_ = ew.Flush()
+				}
 			}
-			mu.Unlock()
 		}(t)
 	}
 

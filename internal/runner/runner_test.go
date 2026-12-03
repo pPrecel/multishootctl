@@ -9,19 +9,21 @@ import (
 	"testing"
 )
 
-func TestRun_StreamsStdoutAndDefersFailedStderr(t *testing.T) {
+func TestRun_StreamsSuccessStderrLiveAndDefersFailedStderr(t *testing.T) {
 	targets := []Target{
 		{Shoot: "s1", Kubeconfig: "/tmp/s1"},
 		{Shoot: "s2", Kubeconfig: "/tmp/s2"},
 	}
 
-	// Stub exec: s1 prints to stdout and succeeds; s2 writes to stderr and fails.
+	// s1 succeeds but writes to stderr (like kubectl "No resources found").
+	// s2 writes to stderr and fails.
 	exec := func(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error {
 		if strings.HasSuffix(kubeconfig, "s2") {
 			stderr.Write([]byte("boom\n"))
 			return &exitError{code: 1}
 		}
 		stdout.Write([]byte("ok\n"))
+		stderr.Write([]byte("No resources found in default namespace.\n"))
 		return nil
 	}
 
@@ -29,19 +31,22 @@ func TestRun_StreamsStdoutAndDefersFailedStderr(t *testing.T) {
 	var buf bytes.Buffer
 	syncOut := &lockedWriter{mu: &mu, w: &buf}
 
-	r := &Runner{Parallelism: 2, Exec: exec, Out: syncOut}
+	r := &Runner{Parallelism: 2, Exec: exec, Out: syncOut, Err: syncOut}
 	summary := r.Run(context.Background(), targets, []string{"get", "pods"})
 
 	if summary.Succeeded != 1 || summary.Failed != 1 {
 		t.Fatalf("summary = %+v, want 1 succeeded / 1 failed", summary)
 	}
 
-	// s1 stdout streams live.
 	out := buf.String()
+	// s1 (success): both stdout and stderr stream live, prefixed.
 	if !strings.Contains(out, "s1> ok") {
 		t.Fatalf("missing s1 stdout in live output %q", out)
 	}
-	// s2 failed: its stderr must NOT be streamed live.
+	if !strings.Contains(out, "s1> No resources found") {
+		t.Fatalf("successful shoot stderr should stream live, missing in %q", out)
+	}
+	// s2 (failure): its stderr must NOT appear in live output.
 	if strings.Contains(out, "boom") {
 		t.Fatalf("failed shoot stderr leaked into live output %q", out)
 	}
@@ -59,29 +64,26 @@ func TestRun_StreamsStdoutAndDefersFailedStderr(t *testing.T) {
 	}
 }
 
-func TestRun_DropsStderrForSucceedingShoots(t *testing.T) {
-	targets := []Target{{Shoot: "ok1", Kubeconfig: "/tmp/ok1"}}
+func TestRun_FailedShootStderrNotInLiveAndSummaryCounts(t *testing.T) {
+	targets := []Target{{Shoot: "bad", Kubeconfig: "/tmp/bad"}}
 
-	// Succeeds but also writes a warning to stderr.
 	exec := func(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error {
-		stderr.Write([]byte("just a warning\n"))
-		stdout.Write([]byte("fine\n"))
-		return nil
+		stderr.Write([]byte("error: nope\n"))
+		return &exitError{code: 1}
 	}
 
 	var buf bytes.Buffer
-	r := &Runner{Parallelism: 1, Exec: exec, Out: &buf}
+	r := &Runner{Parallelism: 1, Exec: exec, Out: &buf, Err: &buf}
 	summary := r.Run(context.Background(), targets, nil)
 
-	if summary.Succeeded != 1 || summary.Failed != 0 {
-		t.Fatalf("summary = %+v, want 1 succeeded / 0 failed", summary)
+	if summary.Succeeded != 0 || summary.Failed != 1 {
+		t.Fatalf("summary = %+v, want 0 succeeded / 1 failed", summary)
 	}
-	if len(summary.Failures) != 0 {
-		t.Fatalf("got %d failures, want 0", len(summary.Failures))
+	if strings.Contains(buf.String(), "nope") {
+		t.Fatalf("failed shoot stderr should not stream live, got %q", buf.String())
 	}
-	// A succeeding shoot's stderr is dropped, not shown anywhere.
-	if strings.Contains(buf.String(), "just a warning") {
-		t.Fatalf("succeeding shoot stderr should be dropped, got %q", buf.String())
+	if len(summary.Failures) != 1 || !strings.Contains(string(summary.Failures[0].Stderr), "nope") {
+		t.Fatalf("failure not captured: %+v", summary.Failures)
 	}
 }
 

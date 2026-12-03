@@ -94,6 +94,7 @@ func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, sele
 		Parallelism: parallelism,
 		Exec:        runner.DefaultExec,
 		Out:         stdout,
+		Err:         stderr,
 		Raw:         raw,
 	}
 	summary := r.Run(ctx, targets, args)
