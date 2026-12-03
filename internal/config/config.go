@@ -23,8 +23,8 @@ type Config struct {
 	Profiles       []Profile `json:"profiles"`
 }
 
-// ConfigPath returns $HOME/.msctl/config.yaml without creating it.
-func ConfigPath() (string, error) {
+// Path returns $HOME/.msctl/config.yaml without creating it.
+func Path() (string, error) {
 	root, err := rootDir()
 	if err != nil {
 		return "", err
@@ -35,7 +35,7 @@ func ConfigPath() (string, error) {
 // Load reads and parses $HOME/.msctl/config.yaml. A missing file yields an
 // empty config and no error. A malformed file yields an error naming the path.
 func Load() (*Config, error) {
-	path, err := ConfigPath()
+	path, err := Path()
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,10 @@ func Load() (*Config, error) {
 
 func (c *Config) validate() error {
 	seen := make(map[string]bool, len(c.Profiles))
-	for _, p := range c.Profiles {
+	for i, p := range c.Profiles {
+		if p.Name == "" {
+			return fmt.Errorf("profile at index %d has an empty name", i)
+		}
 		if seen[p.Name] {
 			return fmt.Errorf("duplicate profile name %q", p.Name)
 		}

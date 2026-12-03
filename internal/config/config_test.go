@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-func TestConfigPath_UnderHome(t *testing.T) {
+func TestPath_UnderHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	got, err := ConfigPath()
+	got, err := Path()
 	if err != nil {
-		t.Fatalf("ConfigPath returned error: %v", err)
+		t.Fatalf("Path returned error: %v", err)
 	}
 	want := filepath.Join(home, ".msctl", "config.yaml")
 	if got != want {
@@ -122,6 +122,20 @@ profiles:
 	_, err := Load()
 	if err == nil {
 		t.Fatal("expected error for unknown defaultProfile, got nil")
+	}
+}
+
+func TestLoad_EmptyProfileNameError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeConfig(t, home, `
+profiles:
+  - name: ""
+`)
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for empty profile name, got nil")
 	}
 }
 
