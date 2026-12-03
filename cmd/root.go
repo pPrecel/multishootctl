@@ -15,6 +15,7 @@ import (
 func NewRootCommand() *cobra.Command {
 	var kubeconfig string
 	var parallelism int
+	var raw bool
 
 	cmd := &cobra.Command{
 		Use:   "msctl [flags] -- <kubectl args...>",
@@ -27,17 +28,18 @@ func NewRootCommand() *cobra.Command {
 			if kubeconfig == "" {
 				return fmt.Errorf("no garden kubeconfig: set --kubeconfig or MSCTL_GARDEN_KUBECONFIG")
 			}
-			return run(cmd.Context(), kubeconfig, parallelism, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return run(cmd.Context(), kubeconfig, parallelism, raw, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 
 	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "path to the garden project kubeconfig (or set MSCTL_GARDEN_KUBECONFIG)")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
+	cmd.Flags().BoolVar(&raw, "raw", false, "disable the 'shoot> ' line prefix; stream kubectl output verbatim")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
 	return cmd
 }
 
-func run(ctx context.Context, kubeconfig string, parallelism int, args []string, stdout, stderr io.Writer) error {
+func run(ctx context.Context, kubeconfig string, parallelism int, raw bool, args []string, stdout, stderr io.Writer) error {
 	client, err := garden.Load(kubeconfig)
 	if err != nil {
 		return err
@@ -83,6 +85,7 @@ func run(ctx context.Context, kubeconfig string, parallelism int, args []string,
 		Parallelism: parallelism,
 		Exec:        runner.DefaultExec,
 		Out:         stdout,
+		Raw:         raw,
 	}
 	summary := r.Run(ctx, targets, args)
 

@@ -40,10 +40,12 @@ type ExecFunc func(ctx context.Context, kubeconfig string, args []string, stdout
 // Runner fans a kubectl command out across targets in bounded goroutines.
 // Successful stdout streams live through Out; each shoot's stderr is captured
 // and returned in the Summary so failures can be reported together at the end.
+// When Raw is true, stdout lines stream verbatim with no "shoot> " prefix.
 type Runner struct {
 	Parallelism int
 	Exec        ExecFunc
 	Out         io.Writer
+	Raw         bool
 }
 
 type exitError struct{ code int }
@@ -102,7 +104,7 @@ func (r *Runner) Run(ctx context.Context, targets []Target, args []string) Summa
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			stdout := NewPrefixWriter(r.Out, t.Shoot, nameWidth, &outMu)
+			stdout := NewPrefixWriter(r.Out, t.Shoot, nameWidth, &outMu, r.Raw)
 			// stderr is captured per shoot and only replayed if the shoot fails,
 			// so errors never interleave with successful stdout.
 			var stderr bytes.Buffer

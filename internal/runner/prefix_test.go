@@ -30,7 +30,7 @@ func TestShootPrefix_AlignedMarkerBeforeContent(t *testing.T) {
 
 func TestPrefixWriter_PrefixesEachLine(t *testing.T) {
 	var buf bytes.Buffer
-	w := NewPrefixWriter(&buf, "dev-tower", len("dev-tower"), nil)
+	w := NewPrefixWriter(&buf, "dev-tower", len("dev-tower"), nil, false)
 
 	if _, err := w.Write([]byte("line one\nline two\n")); err != nil {
 		t.Fatalf("Write returned error: %v", err)
@@ -43,9 +43,23 @@ func TestPrefixWriter_PrefixesEachLine(t *testing.T) {
 	}
 }
 
+func TestPrefixWriter_RawPassesLinesThroughVerbatim(t *testing.T) {
+	var buf bytes.Buffer
+	// In raw mode the name and width are ignored: no prefix is prepended.
+	w := NewPrefixWriter(&buf, "dev-tower", len("dev-tower"), nil, true)
+
+	if _, err := w.Write([]byte("line one\nline two\n")); err != nil {
+		t.Fatalf("Write returned error: %v", err)
+	}
+
+	if got, want := buf.String(), "line one\nline two\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestPrefixWriter_BuffersPartialLineAcrossWrites(t *testing.T) {
 	var buf bytes.Buffer
-	w := NewPrefixWriter(&buf, "s1", len("s1"), nil)
+	w := NewPrefixWriter(&buf, "s1", len("s1"), nil, false)
 
 	if _, err := w.Write([]byte("par")); err != nil {
 		t.Fatalf("Write returned error: %v", err)
@@ -63,7 +77,7 @@ func TestPrefixWriter_BuffersPartialLineAcrossWrites(t *testing.T) {
 
 func TestPrefixWriter_FlushEmitsTrailingPartialLine(t *testing.T) {
 	var buf bytes.Buffer
-	w := NewPrefixWriter(&buf, "s1", len("s1"), nil)
+	w := NewPrefixWriter(&buf, "s1", len("s1"), nil, false)
 
 	if _, err := w.Write([]byte("no newline")); err != nil {
 		t.Fatalf("Write returned error: %v", err)
@@ -80,7 +94,7 @@ func TestPrefixWriter_PadsToWidthForAlignment(t *testing.T) {
 	var buf bytes.Buffer
 	// A name shorter than width is padded so the ">" marker aligns at the width
 	// column, one space before the content.
-	w := NewPrefixWriter(&buf, "s1", 12, nil)
+	w := NewPrefixWriter(&buf, "s1", 12, nil, false)
 
 	if _, err := w.Write([]byte("x\n")); err != nil {
 		t.Fatalf("Write returned error: %v", err)
@@ -106,7 +120,7 @@ func TestPrefixWriter_SharedMutexPreventsInterleaving(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			name := fmt.Sprintf("s%d", id)
-			w := NewPrefixWriter(&buf, name, len(name), &mu)
+			w := NewPrefixWriter(&buf, name, len(name), &mu, false)
 			payload := fmt.Sprintf("payload%d", id)
 			for j := 0; j < linesEach; j++ {
 				// Two writes per line: prefix+line must still emit atomically.

@@ -85,6 +85,37 @@ func TestRun_DropsStderrForSucceedingShoots(t *testing.T) {
 	}
 }
 
+func TestRun_RawOmitsPrefix(t *testing.T) {
+	targets := []Target{
+		{Shoot: "s1", Kubeconfig: "/tmp/s1"},
+		{Shoot: "s2", Kubeconfig: "/tmp/s2"},
+	}
+
+	exec := func(ctx context.Context, kubeconfig string, args []string, stdout *PrefixWriter, stderr io.Writer) error {
+		stdout.Write([]byte("hello\n"))
+		return nil
+	}
+
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	syncOut := &lockedWriter{mu: &mu, w: &buf}
+
+	r := &Runner{Parallelism: 2, Exec: exec, Out: syncOut, Raw: true}
+	summary := r.Run(context.Background(), targets, nil)
+
+	if summary.Succeeded != 2 {
+		t.Fatalf("summary = %+v, want 2 succeeded", summary)
+	}
+	out := buf.String()
+	// No shoot prefix anywhere; kubectl output passes through verbatim.
+	if strings.Contains(out, "> ") || strings.Contains(out, "s1") || strings.Contains(out, "s2") {
+		t.Fatalf("raw output must not contain any shoot prefix, got %q", out)
+	}
+	if got, want := out, "hello\nhello\n"; got != want {
+		t.Fatalf("raw output = %q, want %q", got, want)
+	}
+}
+
 // lockedWriter serializes concurrent writes in the test.
 type lockedWriter struct {
 	mu *sync.Mutex

@@ -35,15 +35,21 @@ func shootPrefix(name string, width int) []byte {
 // column and sits one space before the content). width is the longest shoot
 // name across the run (pass len(name) when there is only one). If mu is nil, the
 // writer gets its own mutex; pass a shared mu to serialize output across writers
-// that target the same underlying writer.
-func NewPrefixWriter(out io.Writer, name string, width int, mu *sync.Mutex) *PrefixWriter {
+// that target the same underlying writer. When raw is true, no prefix is added
+// and lines pass through verbatim (name and width are ignored); the mutex still
+// serializes whole lines so concurrent writers never interleave mid-line.
+func NewPrefixWriter(out io.Writer, name string, width int, mu *sync.Mutex, raw bool) *PrefixWriter {
 	if mu == nil {
 		mu = &sync.Mutex{}
+	}
+	var prefix []byte
+	if !raw {
+		prefix = shootPrefix(name, width)
 	}
 	return &PrefixWriter{
 		mu:     mu,
 		out:    out,
-		prefix: shootPrefix(name, width),
+		prefix: prefix,
 	}
 }
 
