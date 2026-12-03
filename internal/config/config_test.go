@@ -30,3 +30,67 @@ func writeConfig(t *testing.T, home, body string) {
 		t.Fatalf("write: %v", err)
 	}
 }
+
+func TestLoad_MissingFileReturnsEmpty(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if cfg == nil {
+		t.Fatal("Load returned nil config")
+	}
+	if len(cfg.Profiles) != 0 || cfg.DefaultProfile != "" {
+		t.Fatalf("expected empty config, got %+v", cfg)
+	}
+}
+
+func TestLoad_ValidFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeConfig(t, home, `
+defaultProfile: dev
+profiles:
+  - name: dev
+    gardenKubeconfig: /tmp/dev.kubeconfig
+    labelSelectors:
+      - env=dev
+      - region in (eu,us)
+    fieldSelectors:
+      - metadata.name!=broken
+`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if cfg.DefaultProfile != "dev" {
+		t.Fatalf("DefaultProfile = %q", cfg.DefaultProfile)
+	}
+	if len(cfg.Profiles) != 1 {
+		t.Fatalf("got %d profiles", len(cfg.Profiles))
+	}
+	p := cfg.Profiles[0]
+	if p.Name != "dev" || p.GardenKubeconfig != "/tmp/dev.kubeconfig" {
+		t.Fatalf("profile = %+v", p)
+	}
+	if len(p.LabelSelectors) != 2 || p.LabelSelectors[1] != "region in (eu,us)" {
+		t.Fatalf("labelSelectors = %v", p.LabelSelectors)
+	}
+	if len(p.FieldSelectors) != 1 || p.FieldSelectors[0] != "metadata.name!=broken" {
+		t.Fatalf("fieldSelectors = %v", p.FieldSelectors)
+	}
+}
+
+func TestLoad_MalformedYAMLErrors(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeConfig(t, home, "profiles: [this is not: valid: yaml")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for malformed YAML, got nil")
+	}
+}
