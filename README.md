@@ -14,7 +14,13 @@ The tool suits a hub-and-spoke topology where many clusters live in a single Gar
 
 ## Installation
 
-Install the binary with Go:
+Install with Homebrew:
+
+```bash
+brew install pPrecel/tap/msctl
+```
+
+Or install the binary with Go:
 
 ```bash
 go install github.com/pPrecel/multishootctl@latest
