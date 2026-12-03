@@ -63,6 +63,7 @@ func NewRootCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&profile, "profile", "p", "", "name of the profile in $HOME/.msctl/config.yaml to use (defaults to the config's defaultProfile)")
 	cmd.Flags().BoolVar(&noErr, "no-err", false, "suppress shoots' stderr and exit 0 on kubectl failures; internal msctl errors still fail")
 	cmd.Flags().SetInterspersed(false) // stop parsing at the first non-flag so kubectl flags pass through
+	cmd.AddCommand(newVersionCommand())
 	return cmd
 }
 
