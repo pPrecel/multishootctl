@@ -12,3 +12,14 @@ func shootErrWriter(stderr io.Writer, noErr bool) io.Writer {
 	}
 	return stderr
 }
+
+// runFailed reports whether the fan-out outcome should make msctl exit non-zero.
+// Without --no-err, any failed or skipped shoot is a failure. With --no-err,
+// kubectl failures and skips are tolerated and this always returns false; only
+// internal msctl errors (returned earlier in run) still cause a non-zero exit.
+func runFailed(noErr bool, failed, skipped int) bool {
+	if noErr {
+		return false
+	}
+	return failed > 0 || skipped > 0
+}
