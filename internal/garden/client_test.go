@@ -8,7 +8,9 @@ import (
 	gardenfake "github.com/gardener/gardener/pkg/client/core/clientset/versioned/fake"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestListShoots_ReturnsAllInNamespace(t *testing.T) {
@@ -18,12 +20,49 @@ func TestListShoots_ReturnsAllInNamespace(t *testing.T) {
 	)
 	c := &Client{Garden: gc, Namespace: "garden-ch-dev"}
 
-	shoots, err := c.ListShoots(context.Background())
+	shoots, err := c.ListShoots(context.Background(), "", "")
 	if err != nil {
 		t.Fatalf("ListShoots returned error: %v", err)
 	}
 	if len(shoots) != 2 {
 		t.Fatalf("got %d shoots, want 2", len(shoots))
+	}
+}
+
+func TestListShoots_FiltersByLabelSelector(t *testing.T) {
+	gc := gardenfake.NewSimpleClientset(
+		&gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{
+			Name: "a", Namespace: "garden-ch-dev", Labels: map[string]string{"env": "prod"},
+		}},
+		&gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{
+			Name: "b", Namespace: "garden-ch-dev", Labels: map[string]string{"env": "dev"},
+		}},
+	)
+	c := &Client{Garden: gc, Namespace: "garden-ch-dev"}
+
+	shoots, err := c.ListShoots(context.Background(), "env=prod", "")
+	if err != nil {
+		t.Fatalf("ListShoots returned error: %v", err)
+	}
+	if len(shoots) != 1 || shoots[0].Name != "a" {
+		t.Fatalf("got %v, want single shoot \"a\"", shoots)
+	}
+}
+
+func TestListShoots_ForwardsFieldSelector(t *testing.T) {
+	gc := gardenfake.NewSimpleClientset()
+	var gotField string
+	gc.PrependReactor("list", "shoots", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		gotField = action.(k8stesting.ListAction).GetListRestrictions().Fields.String()
+		return true, &gardencorev1beta1.ShootList{}, nil
+	})
+	c := &Client{Garden: gc, Namespace: "garden-ch-dev"}
+
+	if _, err := c.ListShoots(context.Background(), "", "metadata.name=dev-tower"); err != nil {
+		t.Fatalf("ListShoots returned error: %v", err)
+	}
+	if gotField != "metadata.name=dev-tower" {
+		t.Fatalf("field selector = %q, want metadata.name=dev-tower", gotField)
 	}
 }
 

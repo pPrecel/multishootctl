@@ -22,9 +22,14 @@ type Client struct {
 	GardenClusterIdentity string
 }
 
-// ListShoots returns every shoot in the project namespace.
-func (c *Client) ListShoots(ctx context.Context) ([]gardencorev1beta1.Shoot, error) {
-	list, err := c.Garden.CoreV1beta1().Shoots(c.Namespace).List(ctx, metav1.ListOptions{})
+// ListShoots returns the shoots in the project namespace that match the given
+// label and field selectors. Empty selectors match everything. The selectors
+// use kubectl syntax and are validated server-side by the Gardener API.
+func (c *Client) ListShoots(ctx context.Context, labelSelector, fieldSelector string) ([]gardencorev1beta1.Shoot, error) {
+	list, err := c.Garden.CoreV1beta1().Shoots(c.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: labelSelector,
+		FieldSelector: fieldSelector,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("listing shoots in %q: %w", c.Namespace, err)
 	}
