@@ -124,3 +124,47 @@ profiles:
 		t.Fatal("expected error for unknown defaultProfile, got nil")
 	}
 }
+
+func TestProfile_HitAndMiss(t *testing.T) {
+	cfg := &Config{Profiles: []Profile{{Name: "dev"}, {Name: "prod"}}}
+
+	p, err := cfg.Profile("prod")
+	if err != nil {
+		t.Fatalf("Profile(prod) error: %v", err)
+	}
+	if p.Name != "prod" {
+		t.Fatalf("got %q", p.Name)
+	}
+
+	_, err = cfg.Profile("missing")
+	if err == nil {
+		t.Fatal("expected error for missing profile")
+	}
+}
+
+func TestResolve_Precedence(t *testing.T) {
+	cfg := &Config{
+		DefaultProfile: "dev",
+		Profiles:       []Profile{{Name: "dev"}, {Name: "prod"}},
+	}
+
+	p, err := cfg.Resolve("prod")
+	if err != nil || p == nil || p.Name != "prod" {
+		t.Fatalf("flag: p=%v err=%v", p, err)
+	}
+
+	p, err = cfg.Resolve("")
+	if err != nil || p == nil || p.Name != "dev" {
+		t.Fatalf("default: p=%v err=%v", p, err)
+	}
+
+	empty := &Config{Profiles: []Profile{{Name: "dev"}}}
+	p, err = empty.Resolve("")
+	if err != nil || p != nil {
+		t.Fatalf("none: p=%v err=%v", p, err)
+	}
+
+	if _, err := cfg.Resolve("ghost"); err == nil {
+		t.Fatal("expected error for missing flag profile")
+	}
+}

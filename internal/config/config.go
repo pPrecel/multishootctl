@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 )
@@ -67,4 +68,30 @@ func (c *Config) validate() error {
 		return fmt.Errorf("defaultProfile %q names no profile", c.DefaultProfile)
 	}
 	return nil
+}
+
+// Profile returns the profile with the given name, or an error listing the
+// available names when it is not found.
+func (c *Config) Profile(name string) (*Profile, error) {
+	var names []string
+	for i := range c.Profiles {
+		if c.Profiles[i].Name == name {
+			return &c.Profiles[i], nil
+		}
+		names = append(names, c.Profiles[i].Name)
+	}
+	return nil, fmt.Errorf("profile %q not found; available: %s", name, strings.Join(names, ", "))
+}
+
+// Resolve selects the active profile: flagProfile if non-empty, else the
+// defaultProfile if set, else nil. A named profile that does not exist is an
+// error.
+func (c *Config) Resolve(flagProfile string) (*Profile, error) {
+	if flagProfile != "" {
+		return c.Profile(flagProfile)
+	}
+	if c.DefaultProfile != "" {
+		return c.Profile(c.DefaultProfile)
+	}
+	return nil, nil
 }
