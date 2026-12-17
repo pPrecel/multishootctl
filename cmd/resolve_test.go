@@ -49,3 +49,22 @@ func TestMergeSelectors_ProfileAndFlag(t *testing.T) {
 		t.Fatalf("both empty: got %q", got)
 	}
 }
+
+func TestResolveConfigPath_Precedence(t *testing.T) {
+	// Flag wins over env.
+	if got, err := resolveConfigPath("/flag.yaml", "/env.yaml"); err != nil || got != "/flag.yaml" {
+		t.Fatalf("flag: got %q err %v", got, err)
+	}
+	// Env wins when no flag.
+	if got, err := resolveConfigPath("", "/env.yaml"); err != nil || got != "/env.yaml" {
+		t.Fatalf("env: got %q err %v", got, err)
+	}
+	// Default (from config.Path) when neither set.
+	want, err := config.Path()
+	if err != nil {
+		t.Fatalf("config.Path: %v", err)
+	}
+	if got, err := resolveConfigPath("", ""); err != nil || got != want {
+		t.Fatalf("default: got %q want %q err %v", got, want, err)
+	}
+}
