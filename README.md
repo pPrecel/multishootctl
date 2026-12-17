@@ -81,6 +81,14 @@ When a selector matches no Shoots, `msctl` prints a note and exits without runni
 
 `msctl` optionally reads a configuration file from `$HOME/.msctl/config.yaml`. The file is not required. Without it, `msctl` behaves exactly as described above and takes all its settings from flags and the environment.
 
+To read the config file from a different location, pass `--config` or set `MSCTL_CONFIG`. The flag takes precedence over the environment variable, which takes precedence over the `$HOME/.msctl/config.yaml` default:
+
+```bash
+msctl --config ./msctl.yaml -p dev get pods -A
+```
+
+A missing file at the given path is treated the same as a missing default file: `msctl` applies no config. A malformed file is an error naming the path.
+
 The file defines named profiles. Each profile bundles a garden kubeconfig and the Shoot selectors to apply, so you can switch between gardens or Shoot sets without retyping flags. The file has two top-level fields:
 
 - `defaultProfile`: the name of the profile to use when you do not pass `--profile`. It is optional, and if set, it must name a profile in the list.
