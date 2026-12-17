@@ -14,6 +14,7 @@ import (
 
 func NewRootCommand() *cobra.Command {
 	var kubeconfig string
+	var configPath string
 	var parallelism int
 	var raw bool
 	var selector string
@@ -26,7 +27,11 @@ func NewRootCommand() *cobra.Command {
 		Short: "Run a kubectl command across every Gardener shoot in a project",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load()
+			resolvedConfig, err := resolveConfigPath(configPath, os.Getenv("MSCTL_CONFIG"))
+			if err != nil {
+				return err
+			}
+			cfg, err := config.LoadFrom(resolvedConfig)
 			if err != nil {
 				return err
 			}
@@ -56,6 +61,7 @@ func NewRootCommand() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "path to the garden project kubeconfig (or set MSCTL_GARDEN_KUBECONFIG)")
+	cmd.Flags().StringVar(&configPath, "config", "", "path to the config file (defaults to $HOME/.msctl/config.yaml; or set MSCTL_CONFIG)")
 	cmd.Flags().IntVar(&parallelism, "parallelism", 10, "maximum number of shoots to query concurrently")
 	cmd.Flags().BoolVar(&raw, "raw", false, "disable the '[shoot] ' line prefix; stream kubectl output verbatim")
 	cmd.Flags().StringVarP(&selector, "selector", "l", "", "selector (label query) to filter shoots on, supports '=', '==', and '!=' (e.g. -l key1=value1,key2=value2)")
