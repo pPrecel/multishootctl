@@ -39,6 +39,13 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return LoadFrom(path)
+}
+
+// LoadFrom reads and parses the config file at path. A missing file yields an
+// empty config and no error. A malformed or invalid file yields an error
+// naming the path.
+func LoadFrom(path string) (*Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {

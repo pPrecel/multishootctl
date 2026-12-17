@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -180,5 +181,56 @@ func TestResolve_Precedence(t *testing.T) {
 
 	if _, err := cfg.Resolve("ghost"); err == nil {
 		t.Fatal("expected error for missing flag profile")
+	}
+}
+
+func TestLoadFrom_MissingFileReturnsEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nope.yaml")
+
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom returned error: %v", err)
+	}
+	if cfg == nil {
+		t.Fatal("LoadFrom returned nil config")
+	}
+	if len(cfg.Profiles) != 0 || cfg.DefaultProfile != "" {
+		t.Fatalf("expected empty config, got %+v", cfg)
+	}
+}
+
+func TestLoadFrom_ValidFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	body := `
+defaultProfile: dev
+profiles:
+  - name: dev
+    gardenKubeconfig: /tmp/dev.kubeconfig
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatalf("LoadFrom returned error: %v", err)
+	}
+	if cfg.DefaultProfile != "dev" || len(cfg.Profiles) != 1 {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+func TestLoadFrom_MalformedNamesPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("profiles: [this is not: valid: yaml"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	_, err := LoadFrom(path)
+	if err == nil {
+		t.Fatal("expected error for malformed YAML, got nil")
+	}
+	if !strings.Contains(err.Error(), path) {
+		t.Fatalf("error %q does not name path %q", err, path)
 	}
 }
